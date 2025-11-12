@@ -109,8 +109,4 @@ For further details, see:
 
 If you use this project for research or educational purposes, please cite accordingly and acknowledge the original author.
 
-***
 
-Just copy-paste all of the above into your README editor on GitHub right now!
-
-[1](https://github.com/Marshmallo-White/-Multi-Agent-Vehicle-Fleet-Optimization-System/edit/main/README.md)
