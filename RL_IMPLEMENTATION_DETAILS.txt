@@ -1,0 +1,229 @@
+# Taxi Fleet Optimization Project: Reinforcement Learning Implementation Details
+
+This document provides a comprehensive explanation of the RL (Reinforcement Learning) components of the taxi fleet optimization project. It is meant to serve as a guide for future development and understanding of the codebase.
+
+## Project Overview
+
+The project implements a Multi-Agent Reinforcement Learning (MARL) solution for optimizing a fleet of taxis in a simulated city environment. The main goal is to efficiently pick up and deliver passengers while minimizing travel distance.
+
+## File Structure
+
+The RL components are organized across these key files:
+- `taxi_agent_rl.py`: Contains the TaxiRL class which represents individual RL-controlled taxis
+- `simulation_rl.py`: Orchestrates the simulation environment with RL agents and manages training
+- `maddpg.py`: Implements the Multi-Agent Deep Deterministic Policy Gradient algorithm
+- `main.py`: Entry point that allows selection between algorithmic and RL modes
+
+Shared components:
+- `city_grid.py`: Defines the city environment with roads and buildings
+- `passenger_agent.py`: Handles passenger generation and management
+
+## MADDPG Implementation (maddpg.py)
+
+MADDPG (Multi-Agent Deep Deterministic Policy Gradient) is a policy gradient algorithm designed specifically for multi-agent scenarios with continuous action spaces.
+
+### Key Classes:
+
+1. **ActorNetwork**: Neural network that maps states to actions for each agent
+   - Input: Individual agent's state vector (16 dimensions)
+   - Output: Continuous action vector (2 dimensions: acceleration and steering)
+   - Architecture: 3-layer MLP with ReLU activations and tanh output layer
+
+2. **CriticNetwork**: Neural network that evaluates state-action pairs
+   - Input: Combined states and actions from all agents
+   - Output: Q-value (scalar)
+   - Architecture: 3-layer MLP with ReLU activations
+
+3. **Agent**: Represents an individual learning agent within MADDPG
+   - Contains actor/critic networks and their target counterparts
+   - Handles action selection and network updates
+   - Key methods:
+     - `get_action()`: Selects actions based on state with optional exploration noise
+     - `learn()`: Updates networks based on experiences
+     - `update_targets()`: Updates target networks using Polyak averaging
+
+4. **MADDPG**: Controller class that manages multiple agents
+   - Handles joint action selection
+   - Orchestrates learning across all agents
+   - Manages experience replay buffer
+   - Key methods:
+     - `get_actions()`: Gets actions for all agents
+     - `learn()`: Updates all agents' networks
+     - `save()/load()`: Saves/loads models to/from disk
+
+5. **ReplayBuffer**: Stores experience tuples for off-policy learning
+   - Holds (state, action, reward, next_state, done) tuples
+   - Efficiently samples random batches for training
+
+### Training Process:
+
+1. Initialize actor, critic, target networks
+2. Collect experiences via agent interaction with environment
+3. Sample mini-batches from replay buffer
+4. Update critics using TD-error
+5. Update actors using policy gradient
+6. Update target networks with Polyak averaging
+7. Repeat steps 2-6
+
+## TaxiRL Agent (taxi_agent_rl.py)
+
+The TaxiRL class represents taxis as RL agents with:
+
+### State Representation (get_state method):
+
+The state vector (16 dimensions) includes:
+1. Normalized taxi position (x, y)
+2. Normalized taxi orientation (angle)
+3. Normalized speed
+4. Passenger status (boolean: has passenger or not)
+5. Distance to nearest waiting passenger (normalized)
+6. Distance to destination if carrying passenger (normalized)
+7. Ray casting results (8 rays) for obstacle detection
+8. Distance to nearest other taxi (normalized)
+
+### Action Space:
+
+Two continuous values:
+1. Acceleration/deceleration [-1, 1]
+2. Steering [-1, 1]
+
+### Reward Structure:
+
+Rewards:
+- +2.0 for picking up a passenger
+- +5.0 for successfully delivering a passenger
+
+Penalties:
+- -0.1 for being off-road
+- -0.5 for collisions with buildings
+- -1.0 for hitting map borders
+- -0.01 * distance for movement (encourages efficiency)
+
+### Key Methods:
+
+- `update()`: Core method that processes RL actions and applies physics
+- `get_state()`: Constructs the state vector for RL algorithm
+- `take_rl_action()`: Interprets RL actions to control taxi movement
+- `check_passenger_pickup()`: Handles passenger pickup mechanics
+- `passenger_delivered()`: Handles passenger delivery and rewards
+- `reset_rewards()`: Resets rewards for new timestep
+
+## Simulation Orchestration (simulation_rl.py)
+
+The SimulationRL class controls the simulation environment:
+
+### Initialization:
+
+- Sets up the city grid, camera, taxis, passengers
+- Initializes MADDPG with correct state/action dimensions
+- Attempts to load the latest model if available
+
+### Main Update Loop:
+
+1. Reset rewards for each taxi
+2. Spawn passengers periodically
+3. Collect states from all taxis
+4. Use MADDPG to select actions for all taxis
+5. Apply actions and update taxi positions
+6. Update passenger states and remove delivered ones
+7. During training:
+   - Collect experiences (states, actions, rewards, next_states, done flags)
+   - Add to replay buffer
+   - Periodically call MADDPG.learn()
+   - Decay exploration noise
+   - Save model checkpoints
+
+### Training Modes:
+
+1. **Regular Training (`train` method)**:
+   - Runs full episodes
+   - Occasional rendering for visualization
+   - Saves every 100 episodes
+
+2. **Accelerated Training (`train_accelerated` method)**:
+   - Optimized for maximum speed
+   - Uses larger batch sizes
+   - More intensive learning (multiple updates per learn step)
+   - Progress tracking with tqdm
+   - More frequent saving
+   - Minimal/no rendering
+
+### Model Management:
+
+- Saves models to `models/episode_X` directories
+- Automatically finds and loads the latest model on startup
+- Each agent's actor and critic networks are saved separately
+
+## Running the RL Simulation
+
+There are three main ways to run the RL components:
+
+1. **Interactive Mode**: `python main.py rl`
+   - Loads a trained model (if available)
+   - Runs with visualization for observation/evaluation
+
+2. **Standard Training**: Select "Reinforcement Learning" in menu
+   - Trains the agents with periodic visualization
+   - Slower but allows visual monitoring
+
+3. **Accelerated Training**: `python main.py fast`
+   - Maximum-speed training with GPU utilization
+   - Limited visualization to focus on computation
+
+## GPU Acceleration
+
+The implementation supports GPU acceleration via PyTorch:
+- Uses CUDA if available (checks with `torch.cuda.is_available()`)
+- All networks and tensors are moved to the appropriate device
+- Accelerated mode optimizes batch size and learning frequency for GPU
+
+## Hyperparameters
+
+Key hyperparameters that affect learning:
+
+1. **MADDPG parameters**:
+   - Learning rates: Actor (1e-4), Critic (1e-3)
+   - Gamma (discount factor): 0.95
+   - Tau (soft update rate): 0.01
+   - Buffer size: 100,000
+   - Batch size: 128 (standard), 512 (accelerated)
+
+2. **Exploration parameters**:
+   - Initial noise: 0.3
+   - Noise decay: 0.9999
+
+3. **Training schedule**:
+   - Max episodes: 10,000
+   - Max steps per episode: 10,000
+   - Learning frequency: Every 10 steps (standard), 25 steps (accelerated)
+   - Updates per learn: 1 (standard), 5 (accelerated)
+
+4. **Reward weights**:
+   - Pickup: +2.0
+   - Delivery: +5.0
+   - Collision: -0.5
+   - Off-road: -0.1
+   - Border hit: -1.0
+   - Distance penalty: -0.01 per unit
+
+## Areas for Future Improvement
+
+1. **State representation**:
+   - Could incorporate more global information about passenger distribution
+   - Traffic density awareness could be improved
+
+2. **Neural network architecture**:
+   - Deeper/wider networks might capture more complex patterns
+   - Different activation functions could be tested
+
+3. **Reward shaping**:
+   - Current rewards might need rebalancing for optimal behavior
+   - Additional rewards for cooperative behavior could be explored
+
+4. **Training optimizations**:
+   - Prioritized experience replay could improve sample efficiency
+   - Curriculum learning might help with complex scenarios
+
+5. **Coordination mechanisms**:
+   - Explicit communication between agents could be added
+   - Centralized planning with decentralized execution could be explored
